@@ -8,9 +8,9 @@ from apt_analytics import (
     _same_month_last_year, _special_area_split, analyze, area_distribution,
     area_premium_trend, build_kpi, cancel_rate_series, deal_type_stats,
     gap_investment_ratio, missing_regions, monthly_series, record_highs,
-    reference_month, anomaly_flags, cancel_analysis, complex_histories, complex_shards,
+    reference_month, anomaly_flags, anomaly_counts_by_region, cancel_analysis, complex_histories, complex_shards,
     floor_premium, jeonse_ratio, jeonse_ratio_by_age, matched_index, outside_agent_stats,
-    party_stats, region_monthly, region_ranking, renewal_hike_stats, rent_conversion_rate,
+    party_stats, rebuild_premium, region_monthly, region_ranking, renewal_hike_stats, rent_conversion_rate,
     settlement_series, summarize, umd_breakdown, umd_ranking, week_anchor, weekly_series,
 )
 
@@ -647,6 +647,7 @@ class AnomalyTest(unittest.TestCase):
         self.assertEqual(out["total"], 1)
         self.assertEqual(sorted(out["rows"][0]["flags"]), ["시세괴리", "직거래"])
         self.assertEqual(out["rows"][0]["gap_pct"], -50.0)
+        self.assertEqual(out["rows"][0]["lawd_cd"], "11680")   # 관심단지(lawd_cd|apt|area_type) 매칭용
 
     def test_small_discount_not_flagged(self):
         rows = self._peer("2026-06", 6, 100000)
@@ -702,6 +703,26 @@ class AnomalyTest(unittest.TestCase):
         self.assertEqual(len(out["rows"]), 1)
         self.assertEqual(out["flag_counts"]["시세괴리"], 3)
         self.assertEqual(out["shown_flag_counts"]["시세괴리"], 1)
+
+    def test_counts_split_by_region(self):
+        # 시군구 2곳 비교 카드처럼 by_sido 보다 좁게(개별 시군구) 봐야 하는 화면용.
+        gangnam = self._peer("2026-06", 6, 100000, apt="가")   # code 11680(기본)
+        cheap_gangnam = deal("2026-06", 50000, apt="가", gbn="직거래", rgst_date="2026-06-20")
+        bundang = [deal("2026-06", 100000, apt="나", code="41135",
+                        rgst_date="2026-06-20") for _ in range(6)]
+        cheap_bundang = deal("2026-06", 50000, apt="나", code="41135",
+                             gbn="직거래", rgst_date="2026-06-20")
+        out = anomaly_counts_by_region(gangnam + [cheap_gangnam] + bundang + [cheap_bundang],
+                                       ["2026-06"], min_peers=5)
+        self.assertEqual(out["11680"]["total"], 1)
+        self.assertEqual(out["41135"]["total"], 1)
+        self.assertEqual(out["11680"]["flag_counts"]["시세괴리"], 1)
+
+    def test_analyze_carries_anomaly_counts_by_region(self):
+        rows = self._peer("2026-06", 6, 100000, apt="가")
+        out = analyze({"meta": {}, "records": rows})
+        self.assertIn("by_region", out["anomalies"])
+        self.assertIn("11680", out["anomalies"]["by_region"])
 
 
 class NewFieldsInAnalyzeTest(unittest.TestCase):
@@ -1004,7 +1025,7 @@ class ComplexShardDongTest(unittest.TestCase):
         shards = complex_shards(rows, self.MONTHS, min_dong_deals=5)
         row = next(r for r in shards["11680"]["rows"] if r[0] == "은마")
         self.assertEqual(shards["11680"]["columns"],
-                          ["apt", "area_type", "points", "dongs", "gap_dates"])
+                          ["apt", "area_type", "points", "dongs", "gap_dates", "anomaly_dates"])
         self.assertTrue(len(row[2]) >= 1)     # points 도 여전히 채워진다
         self.assertTrue(len(row[3]) == 2)
 
@@ -1048,6 +1069,50 @@ class ComplexShardGapInvestmentTest(unittest.TestCase):
         shards = complex_shards(sales, self.MONTHS, rent_records=rents)
         row = next(r for r in shards["11680"]["rows"] if r[0] == "가나아파트")
         self.assertEqual(row[4], [f"2026-06-{d:02d}" for d in range(3, 8)])
+
+
+class ComplexShardAnomalyTest(unittest.TestCase):
+    """complex_shards 의 6번째 열(anomaly_dates) - 관심단지 하나로 좁힌 "확인 필요
+    거래" 신호. 규칙은 anomaly_flags() 와 같다(시세괴리·직거래·법인매도·등기지연).
+    anomaly_flags() 자신은 top_n 으로 전체 상위만 추리므로, 신호가 약한 지역의
+    관심단지는 거기 안 걸릴 수 있어 단지 단위로 다시 판정해야 한다."""
+
+    MONTHS = ["2026-06"]
+
+    def test_deep_discount_with_direct_deal_is_recorded(self):
+        normal = [deal("2026-06", 100000, rgst_date="2026-06-20") for _ in range(5)]
+        cheap = deal("2026-06", 50000, gbn="직거래", rgst_date="2026-06-20")   # -50%
+        shards = complex_shards(normal + [cheap], self.MONTHS)
+        row = next(r for r in shards["11680"]["rows"] if r[0] == "가나아파트")
+        self.assertEqual(row[5], ["2026-06-15"])
+
+    def test_small_discount_not_recorded(self):
+        normal = [deal("2026-06", 100000, rgst_date="2026-06-20") for _ in range(5)]
+        mild = deal("2026-06", 85000, gbn="직거래", rgst_date="2026-06-20")    # -15%, 문턱 미만
+        shards = complex_shards(normal + [mild], self.MONTHS)
+        row = next(r for r in shards["11680"]["rows"] if r[0] == "가나아파트")
+        self.assertEqual(row[5], [])
+
+    def test_direct_deal_plus_corporate_seller_alone_not_recorded(self):
+        # 직거래+법인매도만 겹친 건은 anomaly_flags() 와 똑같이 닻 신호가 없어 빠진다.
+        normal = [deal("2026-06", 100000, rgst_date="2026-06-20") for _ in range(5)]
+        odd = deal("2026-06", 100000, gbn="직거래", rgst_date="2026-06-20")
+        odd["seller"] = "법인"
+        shards = complex_shards(normal + [odd], self.MONTHS)
+        row = next(r for r in shards["11680"]["rows"] if r[0] == "가나아파트")
+        self.assertEqual(row[5], [])
+
+    def test_capped_at_five_most_recent_anomaly_dates(self):
+        # 기준 중위가 싼 쪽으로 쏠리지 않게 정상 거래를 충분히 둔다.
+        normal = [deal("2026-06", 100000, rgst_date="2026-06-20") for _ in range(15)]
+        cheap = []
+        for day in range(1, 8):
+            d = deal("2026-06", 50000, gbn="직거래", rgst_date="2026-06-20")
+            d["deal_date"] = f"2026-06-{day:02d}"
+            cheap.append(d)
+        shards = complex_shards(normal + cheap, self.MONTHS)
+        row = next(r for r in shards["11680"]["rows"] if r[0] == "가나아파트")
+        self.assertEqual(row[5], [f"2026-06-{d:02d}" for d in range(3, 8)])
 
 
 class RentAnalyticsInAnalyzeTest(unittest.TestCase):
@@ -1275,6 +1340,42 @@ class JeonseRatioByAgeTest(unittest.TestCase):
         out = analyze(payload, rent_payload=rp)
         self.assertIn("jeonse_by_age", out)
         self.assertNotIn("jeonse_by_age", analyze(payload))
+
+
+class RebuildPremiumTest(unittest.TestCase):
+    """재건축 기대 - 연식(this_year 기준 나이)이 올라가는 같은 법정동 안에서, 노후
+    단지가 신축 기준선보다 얼마나 비싼지. this_year 를 못 박아 쓴다 - 안 박으면
+    date.today().year 로 떨어지는데(등기지연과 같은 패턴), 이 함수는 여태 테스트가
+    하나도 없어서 연도가 바뀌는 순간 조용히 깨질 수 있었다."""
+
+    def test_old_complex_priced_above_new_baseline(self):
+        new1 = sale_age("2026-06", 100000, 2020, apt="새1")   # age 6, ppp 3894
+        new2 = sale_age("2026-06", 110000, 2015, apt="새2")   # age 11, ppp 4283
+        old = sale_age("2026-06", 150000, 1990, apt="헌1")    # age 36, ppp 5841
+        out = rebuild_premium([new1, new2, old], ["2026-06"],
+                              this_year=2026, min_deals=1, min_complexes=1, min_base=1)
+        self.assertEqual(out["total"], 1)
+        row = out["rows"][0]
+        self.assertEqual(row["apt"], "헌1")
+        self.assertEqual(row["age"], 36)
+        self.assertEqual(row["base_ppp"], 4088)
+        self.assertEqual(row["premium_pct"], 42.9)
+
+    def test_umd_with_only_old_complexes_has_no_baseline(self):
+        # 동 전체가 노후면 기준선 자체가 없다 - 지어내지 않고 건너뛴다.
+        old1 = sale_age("2026-06", 150000, 1990, apt="헌1")
+        old2 = sale_age("2026-06", 150000, 1988, apt="헌2")
+        out = rebuild_premium([old1, old2], ["2026-06"], this_year=2026,
+                              min_deals=1, min_complexes=1, min_base=1)
+        self.assertEqual(out["total"], 0)
+        self.assertEqual(out["skipped_no_base"], 1)
+
+    def test_this_year_pin_keeps_age_stable_regardless_of_wall_clock(self):
+        # this_year 를 안 주면 date.today().year 로 떨어진다 - 등기지연과 같은
+        # 패턴이라, 콜러가 명시적으로 고정할 수 있다는 것만 확인해둔다.
+        unit = sale_age("2026-06", 100000, 2000)
+        out = rebuild_premium([unit], ["2026-06"], this_year=2050, min_deals=1)
+        self.assertEqual(out["this_year"], 2050)
 
 
 def sale_at(date_str, amount, floor, apt="가나아파트", area=84.9, code="11680"):

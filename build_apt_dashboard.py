@@ -667,6 +667,12 @@ footer ul{padding-left:18px;margin:8px 0 0}
   <div id="w-gap"></div>
 </section>
 
+<section class="card" id="w-anomaly-card" style="display:none">
+  <h2>확인 필요 거래</h2>
+  <p class="sub" id="w-anomaly-note" style="margin:0 0 14px"></p>
+  <div id="w-anomaly"></div>
+</section>
+
 </div><!-- /pane-watch -->
 
 <footer>
@@ -1832,7 +1838,7 @@ function trackOf(k){
   const hit = sh.rows.find(r => r[0] === apt && String(r[1]) === at);
   return hit ? {months: sh.months, points: hit[2], dongs: hit[3] || [],
                gapDates: hit[4] || [], gapWindowDays: sh.gap_window_days,
-               minDongDeals: sh.min_dong_deals} : null;
+               anomalyDates: hit[5] || [], minDongDeals: sh.min_dong_deals} : null;
 }
 
 /* ---------- 동(건물)별 시세 편차 ----------
@@ -1897,6 +1903,32 @@ function renderWatchGapSignal(rows){
     + `세대의 전세일 수 있고, 매수 전부터 살던 세입자를 그대로 승계하는 갭투자는 전세 `
     + `신고 자체가 없어 여기 안 잡힌다 — "그럴 수 있다"는 참고 신호일 뿐 확정 판정이 아니다.</span>`;
   $('#w-gap').innerHTML = items.map(it => `<div style="margin-bottom:10px">
+      <div style="font-size:13.5px;font-weight:600;margin-bottom:4px">${esc(it.name)}</div>
+      <div class="muted" style="font-size:13px">${it.dates.map(esc).join(', ')}</div>
+    </div>`).join('');
+}
+
+/* ---------- 관심단지 확인 필요 거래 ----------
+   anomaly_flags() 와 같은 규칙(시세괴리·직거래·법인매도·등기지연)을 단지 하나로
+   좁혀 쓴다. 개요 탭의 "확인 필요 거래" 카드는 top_n(기본 200)으로 전체 중 상위만
+   추리므로, 신호가 약한 지역의 관심단지는 거기 안 걸릴 수 있어 따로 보여준다. */
+function renderWatchAnomalySignal(rows){
+  const items = [];
+  for (const {k, row} of rows){
+    if (!row) continue;
+    const t = trackOf(k);
+    if (t && t.anomalyDates && t.anomalyDates.length)
+      items.push({name: `${row[PIC.apt]} ${row[PIC.area_type]}㎡`, dates: t.anomalyDates});
+  }
+  if (!items.length){ $('#w-anomaly-card').style.display = 'none'; return; }
+  $('#w-anomaly-card').style.display = '';
+  $('#w-anomaly-note').innerHTML =
+    `담은 단지 중 <b style="color:var(--text)">${items.length}개</b>에서 확인이 필요한 `
+    + `거래(시세괴리·직거래·법인매도·등기지연 중 둘 이상 겹침)가 있었다(최근 5건까지만 `
+    + `보여준다). <span class="muted">"이상"이 아니라 "확인이 필요한" 것들이다 - `
+    + `신축 저층, 특약이 붙은 매매, 단순 신고 오류도 같은 신호를 낸다. 판단 재료이지 `
+    + `판단이 아니다.</span>`;
+  $('#w-anomaly').innerHTML = items.map(it => `<div style="margin-bottom:10px">
       <div style="font-size:13.5px;font-weight:600;margin-bottom:4px">${esc(it.name)}</div>
       <div class="muted" style="font-size:13px">${it.dates.map(esc).join(', ')}</div>
     </div>`).join('');
@@ -1968,9 +2000,10 @@ function renderWatchTrack(rows){
 }
 
 function renderSlope(rows){
-  // 동별 편차·갭투자 신호는 궤적과 별개 정보라 슬로프로 떨어지는 것과 무관하게 항상 시도한다.
+  // 동별 편차·갭투자 신호·확인 필요 거래는 궤적과 별개 정보라 슬로프로 떨어지는 것과 무관하게 항상 시도한다.
   renderWatchDongs(rows);
   renderWatchGapSignal(rows);
+  renderWatchAnomalySignal(rows);
   // 궤적 조각을 받았으면 그쪽이 낫다. 못 받았을 때만 두 점짜리 슬로프로 떨어진다.
   if (renderWatchTrack(rows)) return;
   const items = rows.filter(r => r.row && changePct(r.row) != null);
@@ -2200,6 +2233,7 @@ function comparisonData(key){
   if (!key) return null;
   const special = V().sido.find(e => e.sido === key && e.umd_rows);
   if (special){
+    const an = D.anomalies && D.anomalies.by_sido[key];
     return {
       label: special.sido, count: special.count, median_ppp: special.median_ppp,
       p25_ppp: special.p25_ppp, p75_ppp: special.p75_ppp,
@@ -2208,6 +2242,7 @@ function comparisonData(key){
       jeonse_pct: (D.jeonse && D.jeonse.by_sido[key]) ? D.jeonse.by_sido[key].overall_pct : null,
       gap_pct: (D.gap_investment && D.gap_investment.by_sido[key])
         ? D.gap_investment.by_sido[key].overall_pct : null,
+      anomaly_per1000: (an && special.count) ? round1(an.total / special.count * 1000) : null,
     };
   }
   const region = V().regions.find(r => r.lawd_cd === key);
@@ -2216,11 +2251,13 @@ function comparisonData(key){
   const monthly = rr ? rm.months.map((ym,i) => ({ym, ppp: rr.ppp[i]})) : [];
   const jr = D.jeonse && D.jeonse.regions.find(x => x.lawd_cd === key);
   const gr = D.gap_investment && D.gap_investment.regions.find(x => x.lawd_cd === key);
+  const an = D.anomalies && D.anomalies.by_region && D.anomalies.by_region[key];
   return {
     label: region.region, count: region.count, median_ppp: region.median_ppp,
     p25_ppp: region.p25_ppp, p75_ppp: region.p75_ppp,
     median_amount: region.median_amount, avg_area: region.avg_area,
     monthly, jeonse_pct: jr ? jr.jeonse_ratio_pct : null, gap_pct: gr ? gr.pct : null,
+    anomaly_per1000: (an && region.count) ? round1(an.total / region.count * 1000) : null,
   };
 }
 function renderCompareChart(a, b){
@@ -2280,6 +2317,8 @@ function renderCompare(){
                  b.jeonse_pct != null ? `${b.jeonse_pct}%` : '–'],
     ['갭투자 비율', a.gap_pct != null ? `${a.gap_pct}%` : '–',
                    b.gap_pct != null ? `${b.gap_pct}%` : '–'],
+    ['확인 필요 거래(1,000건당)', a.anomaly_per1000 != null ? `${a.anomaly_per1000}건` : '–',
+                               b.anomaly_per1000 != null ? `${b.anomaly_per1000}건` : '–'],
   ];
   const diff = (a.median_ppp && b.median_ppp) ? change(b.median_ppp, a.median_ppp) : null;
   $('#cmp-body').innerHTML =

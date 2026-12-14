@@ -500,10 +500,16 @@ def complex_shards(records, months, rent_records=None, min_dong_deals=5, gap_win
     몇 개 안 되니 여기서는 신호가 난 매매의 계약일을 그대로 보여줄 수 있다(전체
     갭투자 카드처럼 비율로 뭉뚱그리지 않는다).
 
+    확인 필요 거래 - anomaly_flags() 와 같은 규칙(시세괴리·직거래·법인매도·등기지연)을
+    이 단지 x 전용타입 하나의 거래만으로 다시 판정한다. anomaly_flags() 자신은
+    top_n(기본 200)으로 전체 중 상위만 추려 두기 때문에, 신호가 약한 지역의 관심단지는
+    전체 목록엔 아예 안 걸릴 수 있다 - 그래서 규칙을 따로 한 번 더 돌린다.
+
     행 형식은 [단지명, 전용타입, [[월인덱스, 중위거래가, 건수], ...],
-    [[동, 중위평당가, 건수], ...], [갭투자 신호 난 계약일, ...]] 다.
-    키 이름을 3만 번 반복하지 않으려고 배열로 눕혔다.
+    [[동, 중위평당가, 건수], ...], [갭투자 신호 난 계약일, ...],
+    [확인 필요 거래 계약일, ...]] 다. 키 이름을 3만 번 반복하지 않으려고 배열로 눕혔다.
     """
+    today = date.today()
     by_region = defaultdict(lambda: defaultdict(list))
     idx = {ym: i for i, ym in enumerate(months)}
     for r in records:
@@ -536,6 +542,36 @@ def complex_shards(records, months, rent_records=None, min_dong_deals=5, gap_win
                 hits.append(r["deal_date"])
         return sorted(set(hits))[-5:]   # 최근 5건만 - 조각 크기를 늘리지 않는다
 
+    # anomaly_flags() 와 똑같은 규칙(같은 기본값)을 단지 하나로 좁혀서 다시 돌린다.
+    def anomaly_dates(rs, recent_months=6, scan_months=12, discount_pct=30,
+                      stale_days=180, min_peers=5):
+        peer_window = set(months[-recent_months:])
+        scan_window = set(months[-scan_months:])
+        peer_vals = [r["amount_manwon"] for r in rs if r["deal_ym"] in peer_window]
+        base = median(peer_vals) if len(peer_vals) >= min_peers else None
+        hits = []
+        for r in rs:
+            if r["deal_ym"] not in scan_window:
+                continue
+            flags = []
+            if base and r["deal_ym"] in peer_window:
+                if (r["amount_manwon"] - base) / base * 100 <= -discount_pct:
+                    flags.append("시세괴리")
+            if not _is_broker(r):
+                flags.append("직거래")
+            if r.get("seller") == "법인":
+                flags.append("법인매도")
+            if not r.get("rgst_date"):
+                try:
+                    age = (today - date.fromisoformat(r["deal_date"])).days
+                except (ValueError, TypeError):
+                    age = 0
+                if age >= stale_days:
+                    flags.append("등기지연")
+            if len(flags) >= 2 and ("시세괴리" in flags or "등기지연" in flags):
+                hits.append(r["deal_date"])
+        return sorted(set(hits))[-5:]
+
     shards = {}
     for code, groups in by_region.items():
         rows = []
@@ -553,13 +589,13 @@ def complex_shards(records, months, rent_records=None, min_dong_deals=5, gap_win
             dongs = ([[d, round(median(v)), len(v)] for d, v in
                       sorted(qualified.items(), key=lambda kv: -median(kv[1]))]
                      if len(qualified) >= 2 else [])
-            rows.append([apt, atype, points, dongs, gap_dates(code, apt, atype, rs)])
+            rows.append([apt, atype, points, dongs, gap_dates(code, apt, atype, rs), anomaly_dates(rs)])
         rows.sort(key=lambda x: (x[0], x[1]))
         shards[code] = {
             "lawd_cd": code,
             "region": region_name(code),
             "months": months,
-            "columns": ["apt", "area_type", "points", "dongs", "gap_dates"],
+            "columns": ["apt", "area_type", "points", "dongs", "gap_dates", "anomaly_dates"],
             "point_columns": ["month_index", "median_amount", "count"],
             "dong_columns": ["dong", "median_ppp", "count"],
             "min_dong_deals": min_dong_deals,
@@ -1049,8 +1085,8 @@ def anomaly_flags(records, months, recent_months=6, scan_months=12, discount_pct
         if len(flags) >= 2 and ("시세괴리" in flags or "등기지연" in flags):
             rows.append({
                 "deal_date": r["deal_date"], "region": r["region"], "umd": r.get("umd"),
-                "apt": r.get("apt"), "area_type": atype, "floor": r.get("floor"),
-                "amount_manwon": r.get("amount_manwon"),
+                "lawd_cd": r["lawd_cd"], "apt": r.get("apt"), "area_type": atype,
+                "floor": r.get("floor"), "amount_manwon": r.get("amount_manwon"),
                 "peer_median": round(base) if base else None,
                 "gap_pct": gap, "flags": flags, "seller": r.get("seller"),
                 "buyer": r.get("buyer"), "registered": bool(r.get("rgst_date")),
@@ -1069,6 +1105,22 @@ def anomaly_flags(records, months, recent_months=6, scan_months=12, discount_pct
             "flag_counts": dict(counts), "combo_counts": dict(combos.most_common()),
             "discount_pct": discount_pct, "stale_days": stale_days,
             "min_peers": min_peers}
+
+
+def anomaly_counts_by_region(records, months, **kwargs):
+    """시군구별 "확인 필요 거래" 건수. anomaly_flags() 는 시도(by_sido) 단위로만
+    쪼개져 있어 시군구 2곳 비교 카드 같은 화면에서 못 쓴다 - 시군구별로 다시 돌리되,
+    1건당 ~10개 필드인 raw rows 를 83개 시군구마다 그대로 들고 있으면(top_n=200)
+    페이지가 커지니 total·flag_counts 만 남긴다.
+    """
+    by_region = defaultdict(list)
+    for r in records:
+        by_region[r["lawd_cd"]].append(r)
+    out = {}
+    for code, rs in by_region.items():
+        full = anomaly_flags(rs, months, **kwargs)
+        out[code] = {"total": full["total"], "flag_counts": full["flag_counts"]}
+    return out
 
 
 def region_monthly(records, months, min_samples=5):
@@ -1588,7 +1640,8 @@ def analyze(payload, include_canceled=False, expected_regions=None, rent_payload
         "outside_agent": outside_agent_stats(records, months),
         "party": {**party_stats(records, months), "by_sido": by_sido(party_stats, sido_recs, months)},
         "anomalies": {**anomaly_flags(records, months),
-                     "by_sido": by_sido(anomaly_flags, sido_recs, months)},
+                     "by_sido": by_sido(anomaly_flags, sido_recs, months),
+                     "by_region": anomaly_counts_by_region(records, months)},
         # 월별 중위 평당가는 그달에 무엇이 거래됐는지에 끌려간다. 같은 단지 x 같은
         # 타입끼리만 견준 지수를 나란히 실어 그 차이를 화면에서 드러낸다.
         "matched_index": {**matched_index(records, months),
