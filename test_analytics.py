@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """집계 로직 단위 테스트. `python test_analytics.py` 로 실행."""
 import unittest
+from datetime import date, timedelta
 
 from apt_analytics import (
     PROVISIONAL_MONTHS, _area_type, _is_broker, _pct_change, _prev_ym, _sido_split,
@@ -226,13 +227,16 @@ class FallbackTest(unittest.TestCase):
 PYEONG = 3.305785
 
 
-def deal(ym, amount, apt="가나아파트", area=84.9, gbn="중개거래", code="11680"):
+def deal(ym, amount, apt="가나아파트", area=84.9, gbn="중개거래", code="11680", rgst_date=None):
     # 평당가는 금액에서 계산해야 한다. 고정값을 넣으면 금액 차이가 통계에 안 나타나
     # 테스트가 통과해도 아무것도 검증하지 못한다.
     ppp = round(amount / (area / PYEONG))
-    return {**rec(ym, ppp, amount=amount, area=area, code=code),
-            "apt": apt, "deal_gbn": gbn, "area_type": int(area),
-            "is_broker": gbn != "직거래", "deal_date": f"{ym}-15"}
+    d = {**rec(ym, ppp, amount=amount, area=area, code=code),
+         "apt": apt, "deal_gbn": gbn, "area_type": int(area),
+         "is_broker": gbn != "직거래", "deal_date": f"{ym}-15"}
+    if rgst_date:
+        d["rgst_date"] = rgst_date
+    return d
 
 
 class RecordHighTest(unittest.TestCase):
@@ -622,20 +626,23 @@ class WeeklyTest(unittest.TestCase):
 
 
 class AnomalyTest(unittest.TestCase):
+    # 거래일을 못 박아 쓰는 테스트라, 등기지연(계약 후 stale_days=180일 경과) 조건이
+    # 오늘 날짜가 흘러가면서 저절로 걸리면 안 된다 - rgst_date 를 명시해 "등기 완료"로
+    # 고정한다(실제 그 조건을 검증하는 건 test_stale_registration_is_flagged 뿐이다).
     def _peer(self, ym, n, amount, apt="가"):
-        return [deal(ym, amount, apt=apt) for _ in range(n)]
+        return [deal(ym, amount, apt=apt, rgst_date=f"{ym}-20") for _ in range(n)]
 
     def test_needs_a_rare_anchor_signal(self):
         # 직거래+법인매도만 겹친 건은 흔해서(실측 2,350건) 목록에 올리지 않는다.
         rows = self._peer("2026-06", 6, 100000)
-        odd = deal("2026-06", 100000, apt="가", gbn="직거래")
+        odd = deal("2026-06", 100000, apt="가", gbn="직거래", rgst_date="2026-06-20")
         odd["seller"] = "법인"
         out = anomaly_flags(rows + [odd], ["2026-06"], min_peers=5)
         self.assertEqual(out["total"], 0)
 
     def test_deep_discount_with_direct_deal_is_listed(self):
         rows = self._peer("2026-06", 6, 100000)
-        cheap = deal("2026-06", 50000, apt="가", gbn="직거래")   # 중위 대비 -50%
+        cheap = deal("2026-06", 50000, apt="가", gbn="직거래", rgst_date="2026-06-20")   # 중위 대비 -50%
         out = anomaly_flags(rows + [cheap], ["2026-06"], min_peers=5)
         self.assertEqual(out["total"], 1)
         self.assertEqual(sorted(out["rows"][0]["flags"]), ["시세괴리", "직거래"])
@@ -643,14 +650,35 @@ class AnomalyTest(unittest.TestCase):
 
     def test_small_discount_not_flagged(self):
         rows = self._peer("2026-06", 6, 100000)
-        mild = deal("2026-06", 85000, apt="가", gbn="직거래")    # -15%, 문턱 30% 미만
+        mild = deal("2026-06", 85000, apt="가", gbn="직거래", rgst_date="2026-06-20")    # -15%, 문턱 30% 미만
         self.assertEqual(anomaly_flags(rows + [mild], ["2026-06"], min_peers=5)["total"], 0)
 
     def test_peer_median_needs_enough_neighbours(self):
         # 이웃이 적으면 기준 자체가 그 몇 건에 좌우된다. 판정하지 않는다.
         rows = self._peer("2026-06", 2, 100000)
-        cheap = deal("2026-06", 30000, apt="가", gbn="직거래")
+        cheap = deal("2026-06", 30000, apt="가", gbn="직거래", rgst_date="2026-06-20")
         self.assertEqual(anomaly_flags(rows + [cheap], ["2026-06"], min_peers=5)["total"], 0)
+
+    def test_stale_registration_is_flagged(self):
+        # 계약 후 stale_days(180일)가 지나도록 등기가 없으면(rgst_date 없음) 걸린다.
+        # 날짜를 고정 문자열로 쓰면 이 테스트 자체가 세월이 지나 깨지므로, 오늘 기준
+        # 상대 날짜로 "200일 전"을 계산한다 - 혼자뿐이라 이웃이 없어 시세 괴리 판정은 없다.
+        stale_ym = (date.today() - timedelta(days=200)).strftime("%Y-%m")
+        stale = deal(stale_ym, 100000, gbn="직거래")   # rgst_date 없음 = 미등기
+        stale["seller"] = "법인"
+        out = anomaly_flags([stale], [stale_ym], min_peers=5, recent_months=1, scan_months=1)
+        self.assertEqual(out["total"], 1)
+        self.assertEqual(sorted(out["rows"][0]["flags"]), ["등기지연", "법인매도", "직거래"])
+
+    def test_fresh_unregistered_deal_not_flagged(self):
+        # 계약한 지 얼마 안 됐으면(stale_days 미만) 등기가 아직 없어도 정상이다.
+        # "오늘" 이 월 기준이라 날짜가 흘러도 항상 최근 계약으로 남는다.
+        fresh_ym = date.today().strftime("%Y-%m")
+        rows = self._peer(fresh_ym, 6, 100000)
+        fresh = deal(fresh_ym, 100000, apt="가", gbn="직거래")   # rgst_date 없음, 그러나 최근 계약
+        fresh["seller"] = "법인"
+        out = anomaly_flags(rows + [fresh], [fresh_ym], min_peers=5)
+        self.assertEqual(out["total"], 0)
 
     def test_old_deal_gets_no_price_verdict(self):
         """시세 기준 창(6개월) 밖의 거래는 괴리를 판정하지 않는다.
