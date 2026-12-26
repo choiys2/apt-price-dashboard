@@ -81,12 +81,19 @@ body{margin:0;background:var(--bg);color:var(--text);
   font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
 .wrap{max-width:1180px;margin:0 auto;padding:28px 20px 64px}
 h1{font-size:23px;margin:0 0 4px;letter-spacing:-.02em}
-h2{font-size:16px;margin:0 0 14px;letter-spacing:-.01em}
+h2{font-size:18px;margin:0 0 14px;letter-spacing:-.01em}
 .sub{color:var(--muted);font-size:13.5px;margin:0}
 header.top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;
   flex-wrap:wrap;margin-bottom:18px}
 button{font:inherit;color:inherit;cursor:pointer;background:none;border:none}
-.ghost{border:1px solid var(--line);background:var(--panel);border-radius:8px;
+/* 키보드 포커스 - 칩·탭·고스트 버튼·정렬 헤더는 브라우저 기본 아웃라인에만 기대고
+   있었다. 다크 배경에서 기본값이 브라우저마다 거의 안 보이기도 해서 직접 그린다. */
+button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);
+  outline-offset:2px;border-radius:4px}
+/* 테두리만으로 클릭 가능함을 알려야 하는데 --line 은 카드 배경 대비 1.4:1 밖에
+   안 나온다(비텍스트 UI 대비 기준 3:1 미달). accent 를 70% 섞어 3:1 이상으로 올린다 - */
+.ghost{border:1px solid color-mix(in srgb, var(--accent) 70%, var(--line));
+  background:var(--panel);border-radius:8px;
   padding:6px 12px;font-size:13px;transition:border-color .15s,background .15s}
 .ghost:hover{border-color:var(--accent)}
 .banner{background:#7a2718;border:1px solid #a8402c;color:#ffe3dc;border-radius:10px;
@@ -106,7 +113,7 @@ section{margin-bottom:20px}
 /* --- 필터 --- */
 .filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:18px}
 .chip{border:1px solid var(--line);background:var(--panel);border-radius:999px;
-  padding:6px 15px;font-size:13.5px;transition:all .15s}
+  padding:11px 15px;font-size:13.5px;transition:all .15s}
 .chip[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);
   color:var(--text);font-weight:600}
 /* --- KPI --- */
@@ -242,6 +249,9 @@ tbody tr:hover{background:var(--panel-2)}
 .hist-item{background:var(--panel);border:1px solid var(--line);border-radius:6px;
   padding:4px 9px;font-size:12.5px}
 .hist-item.cur{border-color:var(--up);color:var(--text)}
+/* 확인 필요 거래의 "닻" 신호(시세괴리·등기지연) - 올라온 이유의 핵심이라 보조
+   신호(직거래·법인매도, 그 자체는 흔함)와 다른 색으로 한눈에 구분한다 */
+.hist-item.anchor{background:var(--accent-soft);border-color:var(--accent);color:var(--text)}
 td.name{font-weight:560}
 .muted{color:var(--muted)}
 /* --- 예산 폼 / 분포 막대 --- */
@@ -276,7 +286,7 @@ footer ul{padding-left:18px;margin:8px 0 0}
   .dist-val{grid-area:c;text-align:left;white-space:normal}
   .tab{padding:9px 13px;font-size:13.5px}
   input[type=search]{min-width:0;width:150px}
-  .cmp-grid{grid-template-columns:1fr minmax(0,72px) minmax(0,72px);gap:4px 8px;font-size:12.5px}
+  .cmp-grid{grid-template-columns:1fr minmax(0,82px) minmax(0,82px);gap:4px 6px;font-size:12.5px}
 }
 </style>
 </head>
@@ -730,6 +740,8 @@ let rhTab = 'highs';           // 'highs' | 'lows'
 const rhSort = {key: null, dir: -1};
 const rebuildSort = {key: null, dir: -1};
 const anomSort = {key: null, dir: -1};
+// anomaly_flags() 가 올리는 조건: 이 둘 중 하나는 꼭 있어야 한다(나머지는 거들 뿐).
+const ANCHOR_FLAGS = new Set(['시세괴리', '등기지연']);
 const jeonseSort = {key: 'jeonse_ratio_pct', dir: -1};
 const renewalSort = {key: 'over_cap_pct', dir: -1};
 const conversionSort = {key: 'median_pct', dir: -1};
@@ -1265,7 +1277,15 @@ function renderAnomalies(){
     + `${a.peer_window[0]}~${a.peer_window[a.peer_window.length-1]} 안에서만 판정한다. `
     + `등기 지연은 계약 후 ${a.stale_days}일이 지나도록 등기가 없는 경우다.`;
   renderSortHead($('#anom-thr'), ANOM_COLS, anomSort, renderAnomalies);
-  $('#anom-body').innerHTML = rows.map(r => `<tr>
+  // 같은 단지가 날짜만 바뀌어 여러 행 이어지면 블록이 안 보인다 - 단지가 바뀌는
+  // 행에만 굵은 구분선을 준다. 닻 신호(시세괴리·등기지연)는 anomaly_flags() 가
+  // 올리는 조건의 핵심이라 보조 신호(직거래·법인매도)와 다른 색으로 구분한다.
+  let prevGroup = null;
+  $('#anom-body').innerHTML = rows.map(r => {
+    const group = `${r.region}|${r.apt}`;
+    const newGroup = group !== prevGroup;
+    prevGroup = group;
+    return `<tr${newGroup ? ' style="border-top:2px solid var(--line)"' : ''}>
       <td>${esc(r.deal_date.slice(2))}</td>
       <td>${esc(shortName(r.region))}${r.umd ? ' ' + esc(r.umd) : ''}</td>
       <td class="name">${esc(r.apt || '')}</td>
@@ -1274,8 +1294,9 @@ function renderAnomalies(){
       <td class="muted">${r.peer_median ? fmtAmount(r.peer_median) : '–'}</td>
       <td>${r.gap_pct == null ? '<span class="muted">–</span>' : pct(r.gap_pct)}</td>
       <td style="text-align:left">${r.flags.map(f =>
-        `<span class="hist-item" style="margin-right:3px">${esc(f)}</span>`).join('')}</td>
-    </tr>`).join('')
+        `<span class="hist-item${ANCHOR_FLAGS.has(f) ? ' anchor' : ''}" style="margin-right:3px">${esc(f)}</span>`).join('')}</td>
+    </tr>`;
+  }).join('')
     || `<tr><td colspan="8" class="muted" style="text-align:center;padding:24px">해당 신호가 없다</td></tr>`;
   $('#anom-warn').innerHTML =
     `<b>이 목록은 위법의 증거가 아니다.</b> 신축 저층, 특약이 붙은 매매, 가족 간 거래, `
@@ -1929,8 +1950,12 @@ function renderWatchAnomalySignal(rows){
     + `신축 저층, 특약이 붙은 매매, 단순 신고 오류도 같은 신호를 낸다. 판단 재료이지 `
     + `판단이 아니다.</span>`;
   $('#w-anomaly').innerHTML = items.map(it => `<div style="margin-bottom:10px">
-      <div style="font-size:13.5px;font-weight:600;margin-bottom:4px">${esc(it.name)}</div>
-      <div class="muted" style="font-size:13px">${it.dates.map(esc).join(', ')}</div>
+      <div style="font-size:13.5px;font-weight:600;margin-bottom:6px">${esc(it.name)}</div>
+      <div style="display:grid;gap:5px">${it.dates.map(([d, flags]) => `<div>
+          <span class="muted" style="font-size:12.5px;margin-right:6px">${esc(d)}</span>
+          ${flags.map(f => `<span class="hist-item${ANCHOR_FLAGS.has(f) ? ' anchor' : ''}"
+              style="margin-right:3px">${esc(f)}</span>`).join('')}
+        </div>`).join('')}</div>
     </div>`).join('');
 }
 

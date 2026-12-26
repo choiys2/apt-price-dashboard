@@ -503,11 +503,13 @@ def complex_shards(records, months, rent_records=None, min_dong_deals=5, gap_win
     확인 필요 거래 - anomaly_flags() 와 같은 규칙(시세괴리·직거래·법인매도·등기지연)을
     이 단지 x 전용타입 하나의 거래만으로 다시 판정한다. anomaly_flags() 자신은
     top_n(기본 200)으로 전체 중 상위만 추려 두기 때문에, 신호가 약한 지역의 관심단지는
-    전체 목록엔 아예 안 걸릴 수 있다 - 그래서 규칙을 따로 한 번 더 돌린다.
+    전체 목록엔 아예 안 걸릴 수 있다 - 그래서 규칙을 따로 한 번 더 돌린다. 날짜만 주면
+    화면에서 "왜 걸렸는지"를 다시 알 길이 없어, 전체 목록과 똑같이 겹친 신호도 같이 싣는다.
 
     행 형식은 [단지명, 전용타입, [[월인덱스, 중위거래가, 건수], ...],
     [[동, 중위평당가, 건수], ...], [갭투자 신호 난 계약일, ...],
-    [확인 필요 거래 계약일, ...]] 다. 키 이름을 3만 번 반복하지 않으려고 배열로 눕혔다.
+    [[확인 필요 거래 계약일, [겹친 신호, ...]], ...]] 다. 키 이름을 3만 번 반복하지
+    않으려고 배열로 눕혔다.
     """
     today = date.today()
     by_region = defaultdict(lambda: defaultdict(list))
@@ -569,8 +571,9 @@ def complex_shards(records, months, rent_records=None, min_dong_deals=5, gap_win
                 if age >= stale_days:
                     flags.append("등기지연")
             if len(flags) >= 2 and ("시세괴리" in flags or "등기지연" in flags):
-                hits.append(r["deal_date"])
-        return sorted(set(hits))[-5:]
+                hits.append([r["deal_date"], flags])
+        hits.sort(key=lambda h: h[0])
+        return hits[-5:]
 
     shards = {}
     for code, groups in by_region.items():

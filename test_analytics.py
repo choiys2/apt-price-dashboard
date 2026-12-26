@@ -1080,11 +1080,12 @@ class ComplexShardAnomalyTest(unittest.TestCase):
     MONTHS = ["2026-06"]
 
     def test_deep_discount_with_direct_deal_is_recorded(self):
+        # 날짜만으론 "왜 걸렸는지" 화면에서 다시 알 길이 없어 겹친 신호도 같이 싣는다.
         normal = [deal("2026-06", 100000, rgst_date="2026-06-20") for _ in range(5)]
         cheap = deal("2026-06", 50000, gbn="직거래", rgst_date="2026-06-20")   # -50%
         shards = complex_shards(normal + [cheap], self.MONTHS)
         row = next(r for r in shards["11680"]["rows"] if r[0] == "가나아파트")
-        self.assertEqual(row[5], ["2026-06-15"])
+        self.assertEqual(row[5], [["2026-06-15", ["시세괴리", "직거래"]]])
 
     def test_small_discount_not_recorded(self):
         normal = [deal("2026-06", 100000, rgst_date="2026-06-20") for _ in range(5)]
@@ -1112,7 +1113,7 @@ class ComplexShardAnomalyTest(unittest.TestCase):
             cheap.append(d)
         shards = complex_shards(normal + cheap, self.MONTHS)
         row = next(r for r in shards["11680"]["rows"] if r[0] == "가나아파트")
-        self.assertEqual(row[5], [f"2026-06-{d:02d}" for d in range(3, 8)])
+        self.assertEqual(row[5], [[f"2026-06-{d:02d}", ["시세괴리", "직거래"]] for d in range(3, 8)])
 
 
 class RentAnalyticsInAnalyzeTest(unittest.TestCase):
