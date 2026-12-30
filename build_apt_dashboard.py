@@ -31,7 +31,8 @@ PAGE = r"""<!doctype html>
   --text:#e6edf8; --muted:#8ba0c4; --accent:#4b8ef7; --accent-soft:#1e3a68;
   --up:#f0715f; --down:#4aa3e0;
   --void:#0a1120; --void-2:#101b30;
-  --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.28);
+  --shadow:0 1px 1px rgba(0,0,0,.24),0 2px 6px rgba(0,0,0,.2),0 16px 40px -12px rgba(0,0,0,.45);
+  --r-card:20px; --r-ctl:13px;
 }
 /* "지금" 은 위 기본값과 같은 팔레트다 - 속성값을 명시적으로 한 번 더 선언해 다른
    테마들과 나란히 정의한다(속성이 아예 없는 상태에 의존하지 않는다). */
@@ -40,7 +41,7 @@ html[data-theme="now"]{
   --text:#e6edf8; --muted:#8ba0c4; --accent:#4b8ef7; --accent-soft:#1e3a68;
   --up:#f0715f; --down:#4aa3e0;
   --void:#0a1120; --void-2:#101b30;
-  --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.28);
+  --shadow:0 1px 1px rgba(0,0,0,.24),0 2px 6px rgba(0,0,0,.2),0 16px 40px -12px rgba(0,0,0,.45);
 }
 /* 상승(--up)·하락(--down)은 가격 방향을 뜻하는 의미색이라 테마마다 브랜드 색을
    따라가지 않는다 - 배경과의 대비만 살짝씩 맞춘다. 슬레이트+앰버는 예외로,
@@ -51,28 +52,28 @@ html[data-theme="teal"]{
   --text:#e7f3f1; --muted:#84a6a1; --accent:#22b8a6; --accent-soft:#0f3d38;
   --up:#f0715f; --down:#4aa3e0;
   --void:#061415; --void-2:#0a1c1e;
-  --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.28);
+  --shadow:0 1px 1px rgba(0,0,0,.24),0 2px 6px rgba(0,0,0,.2),0 16px 40px -12px rgba(0,0,0,.45);
 }
 html[data-theme="midnight"]{
   --bg:#070c18; --panel:#0e1830; --panel-2:#122043; --line:#1e2f54;
   --text:#e9edf9; --muted:#8793b8; --accent:#5b8dff; --accent-soft:#1c2e5c;
   --up:#ef7a68; --down:#5f97ff;
   --void:#050912; --void-2:#0a1226;
-  --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.28);
+  --shadow:0 1px 1px rgba(0,0,0,.24),0 2px 6px rgba(0,0,0,.2),0 16px 40px -12px rgba(0,0,0,.45);
 }
 html[data-theme="slate"]{
   --bg:#15171b; --panel:#1d2026; --panel-2:#23272e; --line:#33383f;
   --text:#ececea; --muted:#a1a4ab; --accent:#e2a13a; --accent-soft:#3a2c10;
   --up:#ef5b6f; --down:#5b93d6;
   --void:#0f1114; --void-2:#171a1f;
-  --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.28);
+  --shadow:0 1px 1px rgba(0,0,0,.24),0 2px 6px rgba(0,0,0,.2),0 16px 40px -12px rgba(0,0,0,.45);
 }
 html[data-theme="light"]{
   --bg:#eef3fa; --panel:#fff; --panel-2:#f4f7fc; --line:#dce5f2;
   --text:#16233a; --muted:#61728d; --accent:#2563eb; --accent-soft:#dbe8fe;
   --up:#d1483a; --down:#1d6fa8;
   --void:#e4ecf7; --void-2:#f2f6fc;
-  --shadow:0 1px 2px rgba(20,40,80,.06),0 8px 24px rgba(20,40,80,.08);
+  --shadow:0 1px 1px rgba(20,40,80,.04),0 2px 6px rgba(20,40,80,.05),0 16px 40px -12px rgba(20,40,80,.18);
 }
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);
@@ -80,8 +81,8 @@ body{margin:0;background:var(--bg);color:var(--text);
     "Malgun Gothic",AppleSDGothicNeo-Regular,sans-serif;
   font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
 .wrap{max-width:1180px;margin:0 auto;padding:28px 20px 64px}
-h1{font-size:23px;margin:0 0 4px;letter-spacing:-.02em}
-h2{font-size:18px;margin:0 0 14px;letter-spacing:-.01em}
+h1{font-size:26px;margin:0 0 4px;letter-spacing:-.03em;font-weight:700}
+h2{font-size:18px;margin:0 0 14px;letter-spacing:-.01em;font-weight:650}
 .sub{color:var(--muted);font-size:13.5px;margin:0}
 header.top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;
   flex-wrap:wrap;margin-bottom:18px}
@@ -90,36 +91,38 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:none}
    있었다. 다크 배경에서 기본값이 브라우저마다 거의 안 보이기도 해서 직접 그린다. */
 button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);
   outline-offset:2px;border-radius:4px}
-/* 테두리만으로 클릭 가능함을 알려야 하는데 --line 은 카드 배경 대비 1.4:1 밖에
-   안 나온다(비텍스트 UI 대비 기준 3:1 미달). accent 를 70% 섞어 3:1 이상으로 올린다 - */
-.ghost{border:1px solid color-mix(in srgb, var(--accent) 70%, var(--line));
-  background:var(--panel);border-radius:8px;
-  padding:6px 12px;font-size:13px;transition:border-color .15s,background .15s}
-.ghost:hover{border-color:var(--accent)}
-.banner{background:#7a2718;border:1px solid #a8402c;color:#ffe3dc;border-radius:10px;
+/* 채워진 틴트 버튼 - 테두리 하나로 클릭 가능함을 알리던 기존 방식 대신, iOS의
+   "tinted button" 처럼 배경 자체로 누를 수 있음을 보여준다(대비 걱정이 없다). */
+.ghost{border:none;background:var(--accent-soft);color:var(--accent);
+  border-radius:999px;padding:8px 16px;font-size:13px;font-weight:600;
+  transition:background .15s,opacity .15s}
+.ghost:hover{opacity:.82}
+.banner{background:#7a2718;border:1px solid #a8402c;color:#ffe3dc;border-radius:var(--r-ctl);
   padding:12px 16px;margin-bottom:20px;font-size:13.5px}
 html[data-theme="light"] .banner{background:#fdeae6;border-color:#f0b3a5;color:#8a2c18}
 .banner b{font-weight:650}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;
-  padding:18px 20px;box-shadow:var(--shadow)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-card);
+  padding:20px 22px;box-shadow:var(--shadow)}
 section{margin-bottom:20px}
-/* --- 탭 --- */
-.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:20px}
-.tab{padding:10px 20px;font-size:14.5px;color:var(--muted);margin-bottom:-1px;
-  border-bottom:2px solid transparent;transition:color .15s,border-color .15s}
-.tab[aria-selected="true"]{color:var(--text);font-weight:650;border-bottom-color:var(--accent)}
+/* --- 탭 (iOS 세그먼트 컨트롤) --- */
+.tabs{display:inline-flex;gap:2px;background:var(--panel-2);border-radius:999px;
+  padding:4px;margin-bottom:20px}
+.tab{padding:9px 18px;font-size:14px;color:var(--muted);border-radius:999px;
+  transition:color .15s,background .15s,box-shadow .15s}
+.tab[aria-selected="true"]{color:var(--text);font-weight:650;background:var(--panel);
+  box-shadow:0 1px 3px rgba(0,0,0,.18)}
 .tab:hover{color:var(--text)}
 .tab .badge{font-size:11.5px;color:var(--muted);margin-left:6px;font-weight:400}
-/* --- 필터 --- */
+/* --- 필터 (칩) --- */
 .filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:18px}
-.chip{border:1px solid var(--line);background:var(--panel);border-radius:999px;
-  padding:11px 15px;font-size:13.5px;transition:all .15s}
-.chip[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);
+.chip{border:none;background:var(--panel-2);border-radius:999px;
+  padding:11px 16px;font-size:13.5px;font-weight:500;transition:all .15s}
+.chip[aria-pressed="true"]{background:var(--accent-soft);
   color:var(--text);font-weight:600}
 /* --- KPI --- */
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
 .kpi .label{color:var(--muted);font-size:12.5px;letter-spacing:.02em}
-.kpi .value{font-size:27px;font-weight:640;letter-spacing:-.025em;margin:6px 0 2px;
+.kpi .value{font-size:33px;font-weight:700;letter-spacing:-.03em;margin:6px 0 2px;
   font-variant-numeric:tabular-nums}
 .kpi .unit{font-size:14px;font-weight:500;color:var(--muted);margin-left:3px}
 .kpi .foot{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
@@ -145,14 +148,14 @@ svg{display:block;width:100%;height:auto;overflow:visible}
 .mapctl{display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-bottom:14px;
   font-size:13px;color:var(--muted)}
 .mapctl label{display:flex;align-items:center;gap:7px}
-.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
-.seg button{padding:6px 13px;font-size:13px;color:var(--muted);
-  border-right:1px solid var(--line);transition:background .15s,color .15s}
-.seg button:last-child{border-right:none}
-.seg button[aria-pressed="true"]{background:var(--accent-soft);color:var(--text);font-weight:600}
+.seg{display:inline-flex;background:var(--panel-2);border-radius:999px;padding:3px;gap:2px}
+.seg button{padding:6px 14px;font-size:13px;color:var(--muted);border-radius:999px;
+  transition:background .15s,color .15s}
+.seg button[aria-pressed="true"]{background:var(--panel);color:var(--text);font-weight:600;
+  box-shadow:0 1px 3px rgba(0,0,0,.18)}
 .seg button:hover{color:var(--text)}
 input[type=range]{accent-color:var(--accent);width:104px;vertical-align:middle}
-.stage{position:relative;border-radius:12px;overflow:hidden;touch-action:none;
+.stage{position:relative;border-radius:var(--r-card);overflow:hidden;touch-action:none;
   cursor:grab;background:
     radial-gradient(120% 90% at 50% 8%, var(--void-2) 0%, var(--void) 62%, var(--bg) 100%);
   border:1px solid var(--line)}
@@ -166,7 +169,7 @@ input[type=range]{accent-color:var(--accent);width:104px;vertical-align:middle}
   stroke:rgba(0,0,0,.55);stroke-width:2.6px;pointer-events:none}
 html[data-theme="light"] .maplabel{stroke:rgba(255,255,255,.8)}
 .tip{position:absolute;pointer-events:none;left:0;top:0;z-index:3;
-  background:var(--panel);border:1px solid var(--line);border-radius:10px;
+  background:var(--panel);border:1px solid var(--line);border-radius:var(--r-ctl);
   padding:9px 12px;font-size:12.5px;box-shadow:var(--shadow);white-space:nowrap;
   opacity:0;transition:opacity .12s;font-variant-numeric:tabular-nums}
 .tip b{font-size:13.5px}
@@ -192,7 +195,7 @@ html[data-theme="light"] .maplabel{stroke:rgba(255,255,255,.8)}
 .star:hover{background:var(--panel-2);color:var(--muted)}
 .star[aria-pressed="true"]{color:#f5c451}
 .star[aria-pressed="true"]:hover{color:#f5c451}
-.wcard{border:1px solid var(--line);border-radius:11px;padding:14px 16px;background:var(--panel-2);
+.wcard{border:none;border-radius:16px;padding:14px 16px;background:var(--panel-2);
   display:grid;grid-template-columns:1fr auto;gap:10px;align-items:start}
 .wgrid{display:grid;gap:12px}
 .wcard .wname{font-weight:640;font-size:15px;letter-spacing:-.01em}
@@ -207,12 +210,12 @@ html[data-theme="light"] .maplabel{stroke:rgba(255,255,255,.8)}
 .tag.up{border-color:var(--up);color:var(--up)}
 .tag.down{border-color:var(--down);color:var(--down)}
 .wtarget{width:104px;text-align:right;background:var(--panel);border:1px solid var(--line);
-  color:var(--text);border-radius:7px;padding:4px 8px;font:inherit;font-size:12.5px;
+  color:var(--text);border-radius:var(--r-ctl);padding:4px 8px;font:inherit;font-size:12.5px;
   font-variant-numeric:tabular-nums}
 .wtarget:focus{outline:none;border-color:var(--accent)}
 .searchbox{position:relative}
 .sresults{position:absolute;z-index:5;left:0;right:0;top:calc(100% + 6px);max-height:340px;
-  overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;
+  overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-card);
   box-shadow:var(--shadow)}
 .sresults:empty{display:none}
 .sitem{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;
@@ -225,16 +228,16 @@ html[data-theme="light"] .maplabel{stroke:rgba(255,255,255,.8)}
 /* --- 테이블 --- */
 .table-head{display:flex;justify-content:space-between;align-items:center;
   gap:12px;flex-wrap:wrap;margin-bottom:12px}
-input[type=search]{background:var(--panel-2);border:1px solid var(--line);
-  color:var(--text);border-radius:8px;padding:7px 12px;font:inherit;font-size:13.5px;
+input[type=search]{background:var(--panel-2);border:none;
+  color:var(--text);border-radius:999px;padding:8px 14px;font:inherit;font-size:13.5px;
   min-width:190px}
-input[type=search]:focus{outline:none;border-color:var(--accent)}
+input[type=search]:focus{outline:2px solid var(--accent);outline-offset:1px}
 .scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
 /* 200행짜리 표를 통째로 펼치면 페이지가 8,000px 가 된다. 표 안에서 스크롤시킨다. */
 .scroll.tall{max-height:540px;overflow-y:auto}
 table{width:100%;border-collapse:collapse;font-size:13.5px;
   font-variant-numeric:tabular-nums;white-space:nowrap}
-th,td{padding:9px 11px;text-align:right;border-bottom:1px solid var(--line)}
+th,td{padding:11px 11px;text-align:right;border-bottom:1px solid var(--line)}
 th:nth-child(1),td:nth-child(1),th:nth-child(2),td:nth-child(2){text-align:left}
 /* 신고가 표는 계약일·지역·단지 세 칸이 텍스트라 좌측 정렬한다 */
 table.rh th:nth-child(3),table.rh td:nth-child(3){text-align:left}
@@ -257,11 +260,11 @@ td.name{font-weight:560}
 /* --- 예산 폼 / 분포 막대 --- */
 .budget-form{display:flex;gap:18px;flex-wrap:wrap;align-items:center;font-size:13.5px}
 .budget-form label{display:flex;align-items:center;gap:7px;color:var(--muted)}
-.budget-form input,.budget-form select{background:var(--panel-2);border:1px solid var(--line);
-  color:var(--text);border-radius:8px;padding:7px 11px;font:inherit;font-size:13.5px;
+.budget-form input,.budget-form select{background:var(--panel-2);border:none;
+  color:var(--text);border-radius:var(--r-ctl);padding:8px 12px;font:inherit;font-size:13.5px;
   font-variant-numeric:tabular-nums}
 .budget-form input[type=number]{width:110px;text-align:right}
-.budget-form input:focus,.budget-form select:focus{outline:none;border-color:var(--accent)}
+.budget-form input:focus,.budget-form select:focus{outline:2px solid var(--accent);outline-offset:1px}
 .cmp-grid{display:grid;grid-template-columns:1fr 100px 100px;gap:6px 14px;font-size:13.5px}
 .cmp-grid .cmp-h{color:var(--muted);font-size:12px}
 .cmp-grid .cmp-v{text-align:right;font-variant-numeric:tabular-nums}
@@ -280,7 +283,8 @@ footer li{margin-bottom:5px}
 footer ul{padding-left:18px;margin:8px 0 0}
 @media(max-width:640px){
   .wrap{padding:20px 14px 48px}
-  .kpi .value{font-size:23px}
+  .card{padding:16px 16px;border-radius:16px}
+  .kpi .value{font-size:27px}
   .dist-row,.dist.wide .dist-row{grid-template-columns:74px 1fr;
     grid-template-areas:"a b" "c c"}
   .dist-val{grid-area:c;text-align:left;white-space:normal}
