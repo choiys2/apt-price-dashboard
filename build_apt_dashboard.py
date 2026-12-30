@@ -322,6 +322,18 @@ footer ul{padding-left:18px;margin:8px 0 0}
 <!-- ===================== 개요 ===================== -->
 <div id="pane-overview">
 
+<!-- 개요 하나에 카드 20여 개가 한 줄로 이어지던 것을 묶음 4개로 나눈다.
+     묶음을 넘나드는 순간에도 데이터 자체는 그대로라 renderAll() 은 손대지
+     않고, 보여줄 묶음만 .hidden 으로 토글한다(메인 탭과 같은 방식). */ -->
+<nav class="tabs" id="ovtabs" role="tablist" aria-label="개요 묶음 선택">
+  <button class="tab" role="tab" data-ovgroup="price" aria-selected="true">시세</button>
+  <button class="tab" role="tab" data-ovgroup="rent" aria-selected="false">전월세</button>
+  <button class="tab" role="tab" data-ovgroup="trust" aria-selected="false">신뢰성·확인</button>
+  <button class="tab" role="tab" data-ovgroup="tool" aria-selected="false">도구</button>
+</nav>
+
+<div class="ovgroup" data-ovgroup="price">
+
 <section class="kpis" id="kpis"></section>
 
 <section class="card">
@@ -352,14 +364,6 @@ footer ul{padding-left:18px;margin:8px 0 0}
   </div>
   <div id="mi-chart"></div>
   <p class="sub" id="mi-warn" style="margin-top:12px"></p>
-</section>
-
-<!-- 확정도: 앞의 차트에서 "잠정"이라고만 하던 것을 측정값으로 바꾼다 -->
-<section class="card" id="settle-card" style="display:none">
-  <h2>거래 확정도 (등기완료율)</h2>
-  <p class="sub" id="settle-note" style="margin:0 0 14px"></p>
-  <div class="dist wide" id="settle"></div>
-  <p class="sub" id="settle-warn" style="margin-top:12px"></p>
 </section>
 
 <section class="card">
@@ -426,6 +430,10 @@ footer ul{padding-left:18px;margin:8px 0 0}
   <div class="dist" id="floorprem"></div>
 </section>
 
+</div><!-- /ovgroup price -->
+
+<div class="ovgroup" data-ovgroup="rent" hidden>
+
 <section class="card" id="jeonse-card" style="display:none">
   <h2>전세가율 (전세보증금 / 매매가)</h2>
   <p class="sub" id="jeonse-note" style="margin:0 0 12px"></p>
@@ -482,6 +490,18 @@ footer ul{padding-left:18px;margin:8px 0 0}
   <p class="sub" id="gap-warn" style="margin-top:12px"></p>
 </section>
 
+</div><!-- /ovgroup rent -->
+
+<div class="ovgroup" data-ovgroup="trust" hidden>
+
+<!-- 확정도: 앞의 차트에서 "잠정"이라고만 하던 것을 측정값으로 바꾼다 -->
+<section class="card" id="settle-card" style="display:none">
+  <h2>거래 확정도 (등기완료율)</h2>
+  <p class="sub" id="settle-note" style="margin:0 0 14px"></p>
+  <div class="dist wide" id="settle"></div>
+  <p class="sub" id="settle-warn" style="margin-top:12px"></p>
+</section>
+
 <section class="card">
   <h2>거래 형태</h2>
   <div class="dist" id="dealtype"></div>
@@ -536,6 +556,10 @@ footer ul{padding-left:18px;margin:8px 0 0}
   <p class="sub" id="anom-warn" style="margin-top:12px"></p>
 </section>
 
+</div><!-- /ovgroup trust -->
+
+<div class="ovgroup" data-ovgroup="tool" hidden>
+
 <!-- 예산으로 찾기는 개요의 마지막 칸이다. 앞의 지표들을 다 본 뒤
      "그래서 내 돈으로는 어디?"로 넘어가는 순서가 자연스럽다. -->
 <section class="card" id="budget-card" style="display:none">
@@ -562,6 +586,8 @@ footer ul{padding-left:18px;margin:8px 0 0}
   </table></div>
   <p class="sub" id="b-note" style="margin-top:10px"></p>
 </section>
+
+</div><!-- /ovgroup tool -->
 
 </div><!-- /pane-overview -->
 
@@ -810,6 +836,16 @@ function switchTab(name){
   // 지도는 숨겨진 동안 그려도 소용없다. 보이는 시점에 그린다.
   if (name === 'map') renderMap();
   if (name === 'watch') renderWatchList();
+}
+
+/* 개요 안의 2차 탭(시세/전월세/신뢰성·확인/도구) - 데이터는 그대로이고
+   보여줄 묶음만 가린다. 묶음을 숨겨도 안의 카드별 display:none 로직은
+   그대로 유지되니(데이터 없는 카드는 계속 안 보임) 서로 부딪히지 않는다. */
+function switchOvGroup(name){
+  $('#ovtabs').querySelectorAll('.tab').forEach(b =>
+    b.setAttribute('aria-selected', String(b.dataset.ovgroup === name)));
+  document.querySelectorAll('.ovgroup').forEach(g =>
+    g.hidden = g.dataset.ovgroup !== name);
 }
 
 /* ---------- 필터 ---------- */
@@ -3453,6 +3489,7 @@ $('#chart-mode').querySelectorAll('button').forEach(b => b.onclick = () => {
 });
 
 $('#tabs').querySelectorAll('.tab').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
+$('#ovtabs').querySelectorAll('.tab').forEach(b => b.onclick = () => switchOvGroup(b.dataset.ovgroup));
 if (GEO){
   $('#b-tomap').onclick = e => { e.preventDefault(); MAP.metric = 'budget';
     switchTab('map'); syncMapControls(); renderMap();
